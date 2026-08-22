@@ -1,0 +1,100 @@
+import { useEffect, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+export type Goal =
+  | 'know_period'
+  | 'understand_body'
+  | 'track_symptoms'
+  | 'gather_symptoms'
+  | 'get_pregnant'
+  | 'im_pregnant'
+  | 'manage_perimenopause'
+  | 'none';
+
+export type UserProfile = {
+  name: string;
+  email?: string;
+  age: number;
+  birthYear?: number;
+  cycleLength: number;
+  periodLength: number;
+  lastPeriodStart: string;
+  goals: Goal[];
+  trackPriorities?: string[];
+  periodFrequency?: 'regular' | 'irregular' | 'none' | 'unknown';
+  healthConditions?: string[];
+  birthControl?: string;
+  reminderEnabled?: boolean;
+  reminderDaysBefore?: number;
+  reminderTime?: string;
+  reminderMessage?: string;
+  reminderSound?: boolean;
+  onboarded: boolean;
+  theme?: 'light' | 'dark';
+};
+
+export type LogEntry = {
+  date: string;
+  flow?: 'none' | 'light' | 'medium' | 'heavy';
+  mood?: string[];
+  symptoms?: string[];
+  note?: string;
+};
+
+const KEY_PROFILE = 'luna:profile';
+const KEY_LOGS = 'luna:logs';
+
+export const defaultProfile: UserProfile = {
+  name: 'Aanya',
+  age: 29,
+  cycleLength: 28,
+  periodLength: 5,
+  lastPeriodStart: '2026-08-01',
+  goals: [],
+  onboarded: false,
+  theme: 'light',
+};
+
+export async function loadProfile(): Promise<UserProfile> {
+  try {
+    const raw = await AsyncStorage.getItem(KEY_PROFILE);
+    if (!raw) return defaultProfile;
+    return { ...defaultProfile, ...JSON.parse(raw) };
+  } catch {
+    return defaultProfile;
+  }
+}
+
+export async function saveProfile(p: UserProfile): Promise<void> {
+  await AsyncStorage.setItem(KEY_PROFILE, JSON.stringify(p));
+}
+
+export async function loadLogs(): Promise<Record<string, LogEntry>> {
+  try {
+    const raw = await AsyncStorage.getItem(KEY_LOGS);
+    if (!raw) return {};
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+export async function saveLog(entry: LogEntry): Promise<Record<string, LogEntry>> {
+  const logs = await loadLogs();
+  logs[entry.date] = { ...logs[entry.date], ...entry };
+  await AsyncStorage.setItem(KEY_LOGS, JSON.stringify(logs));
+  return logs;
+}
+
+export function useProfile() {
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  useEffect(() => {
+    loadProfile().then(setProfile);
+  }, []);
+  const update = async (patch: Partial<UserProfile>) => {
+    const next = { ...(profile ?? defaultProfile), ...patch };
+    setProfile(next);
+    await saveProfile(next);
+  };
+  return { profile, update };
+}
