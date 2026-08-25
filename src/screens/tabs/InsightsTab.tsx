@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -22,9 +22,59 @@ type Props = {
   onLogged?: () => void;
 };
 
+const INSIGHTS_BASE_URL = 'https://sih-2026-agents-1.onrender.com';
+
+type InsightsResponse = {
+  summary: string;
+  diet: string[];
+  sleep: string[];
+  exercise: string[];
+  hydration: string[];
+  flags_for_doctor: string[];
+};
+
 export function InsightsTab({ profile, onLogged }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
+  const [insights, setInsights] = useState<InsightsResponse | null>(null);
+  const [insightsLoading, setInsightsLoading] = useState(true);
+  const [insightsError, setInsightsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    async function fetchInsights() {
+      setInsightsLoading(true);
+      setInsightsError(null);
+      try {
+        const userId = profile.userId;
+        if (!userId) throw new Error('No user ID is available for this account.');
+
+        const response = await fetch(
+          `${INSIGHTS_BASE_URL}/api/insights/${encodeURIComponent(userId)}`,
+          {
+            method: 'GET',
+            headers: { Accept: 'application/json' },
+          },
+        );
+        if (!response.ok) throw new Error(`Insights request failed (${response.status}).`);
+
+        const data = (await response.json()) as InsightsResponse;
+        if (active) setInsights(data);
+      } catch (requestError) {
+        if (active) {
+          setInsightsError(requestError instanceof Error ? requestError.message : 'Unable to load insights.');
+        }
+      } finally {
+        if (active) setInsightsLoading(false);
+      }
+    }
+
+    fetchInsights();
+    return () => {
+      active = false;
+    };
+  }, [profile.userId]);
 
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -35,9 +85,6 @@ export function InsightsTab({ profile, onLogged }: Props) {
 
   const handlePick = async (source: 'camera' | 'library') => {
     if (source === 'camera') {
-      // Declaring android.permission.CAMERA in the manifest opts out of
-      // react-native-image-picker's implicit-intent (no-permission) capture
-      // path — once declared, the runtime grant is our responsibility.
       const granted =
         Platform.OS !== 'android' ||
         (await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA, {
@@ -83,6 +130,24 @@ export function InsightsTab({ profile, onLogged }: Props) {
       setLoading(false);
     }
   };
+
+  if (insightsLoading) {
+    return (
+      <View style={styles.centerState}>
+        <ActivityIndicator color={colors.lilac} />
+        <Text style={styles.stateText}>Loading your insights...</Text>
+      </View>
+    );
+  }
+
+  if (insightsError || !insights) {
+    return (
+      <View style={styles.centerState}>
+        <Text style={styles.stateTitle}>Insights unavailable</Text>
+        <Text style={styles.stateText}>{insightsError ?? 'No insights were returned.'}</Text>
+      </View>
+    );
+  }
 
   return (
     <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
@@ -156,77 +221,23 @@ export function InsightsTab({ profile, onLogged }: Props) {
       ) : null}
 
       <Text style={styles.h1Spaced}>This week</Text>
-      <Text style={styles.paragraph}>
-        Three things worth your attention. Everything else looks steady.
-      </Text>
+      <Text style={styles.paragraph}>{insights.summary}</Text>
 
       <Card style={{ marginTop: spacing.md }}>
-        <View style={styles.rowBetween}>
-          <Text style={styles.cardTitle}>Sleep dips before your period</Text>
-          <View style={[styles.badge, { backgroundColor: colors.lilac }]} />
-        </View>
-        <View style={styles.barsRow}>
-          {[
-            { h: 0.74, dip: false },
-            { h: 0.82, dip: false },
-            { h: 0.9, dip: false },
-            { h: 0.78, dip: false },
-            { h: 0.58, dip: true },
-            { h: 0.46, dip: true },
-            { h: 0.52, dip: true },
-          ].map((b, i) => (
-            <View
-              key={i}
-              style={[
-                styles.bar,
-                { height: 60 * b.h, backgroundColor: b.dip ? colors.lilac : colors.track },
-              ]}
-            />
-          ))}
-        </View>
-        <Text style={styles.cardBody}>
-          You lose about 50 minutes a night in the four days before bleeding starts. An earlier
-          wind-down on those days helps most people.
-        </Text>
+        <InsightSection title="Diet" items={insights.diet} styles={styles} />
       </Card>
 
       <Card style={{ marginTop: spacing.md }}>
-        <View style={styles.rowStart}>
-          <View style={[styles.bulletDot, { backgroundColor: colors.apricot }]} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.cardTitle}>Eat for low iron this fortnight</Text>
-            <Text style={styles.cardBody}>
-              Pair iron-rich food with vitamin C, and keep tea away from meals. Swasthi drafted a week
-              of meals from what you already cook.
-            </Text>
-            <View style={styles.actionRow}>
-              <TouchableOpacity style={styles.chipSolid}>
-                <Text style={styles.chipSolidText}>See the plan</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.chipGhost}>
-                <Text style={styles.chipGhostText}>Not now</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
+        <InsightSection title="Sleep" items={insights.sleep} styles={styles} />
       </Card>
 
       <Card style={{ marginTop: spacing.md }}>
-        <View style={styles.rowStart}>
-          <View style={[styles.bulletDot, { backgroundColor: colors.lilac }]} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.cardTitle}>Cycle length shifted twice this quarter</Text>
-            <Text style={styles.cardBody}>
-              Still within normal range. If it happens again next month, worth mentioning at your
-              next visit.
-            </Text>
-          </View>
-        </View>
+        <InsightSection title="Exercise" items={insights.exercise} styles={styles} />
+        <InsightSection title="Hydration" items={insights.hydration} styles={styles} />
+        <InsightSection title="Flags for your doctor" items={insights.flags_for_doctor} styles={styles} />
       </Card>
 
-      <Text style={styles.footNote}>
-        Every insight shows the data and guidance behind it. Tap any card to see the reasoning.
-      </Text>
+      <Text style={styles.footNote}>Insights are generated from your recorded health data.</Text>
     </ScrollView>
   );
 }
@@ -242,6 +253,23 @@ function ResultSection({ label, items, styles }: { label: string; items: string[
           <Text style={styles.bulletText}>{item}</Text>
         </View>
       ))}
+    </View>
+  );
+}
+
+function InsightSection({ title, items, styles }: { title: string; items: string[]; styles: any }) {
+  return (
+    <View style={styles.section}>
+      <Text style={styles.cardTitle}>{title}</Text>
+      {items.length ? (
+        items.map((item, index) => (
+          <Text key={`${title}-${index}`} style={styles.cardBody}>
+            - {item}
+          </Text>
+        ))
+      ) : (
+        <Text style={styles.cardBody}>No recommendations.</Text>
+      )}
     </View>
   );
 }
@@ -297,39 +325,10 @@ function makeStyles(colors: Colors) {
     rawText: { fontSize: 12.5, color: colors.textMuted, lineHeight: 18, marginTop: spacing.sm },
     cardTitle: { fontSize: 15, fontWeight: '600', color: colors.ink, marginBottom: 6 },
     cardBody: { fontSize: 13, color: colors.textMuted, lineHeight: 18 },
-    rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    rowStart: { flexDirection: 'row', alignItems: 'flex-start' },
-    bulletDot: { width: 8, height: 8, borderRadius: 4, marginTop: 6, marginRight: spacing.md },
-    badge: { width: 10, height: 10, borderRadius: 5 },
-    barsRow: {
-      flexDirection: 'row',
-      alignItems: 'flex-end',
-      justifyContent: 'space-between',
-      height: 60,
-      marginVertical: spacing.md,
-    },
-    bar: {
-      flex: 1,
-      borderTopLeftRadius: 5,
-      borderTopRightRadius: 5,
-      marginHorizontal: 3,
-      minWidth: 18,
-    },
-    actionRow: { flexDirection: 'row', marginTop: spacing.md },
-    chipSolid: {
-      backgroundColor: colors.cardAlt,
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-      borderRadius: radius.pill,
-      marginRight: 8,
-    },
-    chipSolidText: { fontSize: 13, color: colors.ink, fontWeight: '500' },
-    chipGhost: {
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-      borderRadius: radius.pill,
-    },
-    chipGhostText: { fontSize: 13, color: colors.textMuted },
+    section: { marginBottom: spacing.md },
+    centerState: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg },
+    stateTitle: { fontSize: 16, fontWeight: '600', color: colors.ink, marginBottom: 6 },
+    stateText: { fontSize: 13, color: colors.textMuted, textAlign: 'center', marginTop: 8 },
     footNote: {
       fontSize: 11,
       color: colors.textFaint,

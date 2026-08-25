@@ -65,7 +65,12 @@ export type LogEntry = {
 const KEY_PROFILE = 'luna:profile';
 const KEY_LOGS = 'luna:logs';
 
+function createUserId(): number {
+  return Date.now();
+}
+
 export const defaultProfile: UserProfile = {
+  userId: createUserId(),
   name: 'Aanya',
   age: 29,
   cycleLength: 28,
@@ -80,7 +85,11 @@ export async function loadProfile(): Promise<UserProfile> {
   try {
     const raw = await AsyncStorage.getItem(KEY_PROFILE);
     if (!raw) return defaultProfile;
-    return { ...defaultProfile, ...JSON.parse(raw) };
+    const profile = { ...defaultProfile, ...JSON.parse(raw) };
+    if (typeof profile.userId === 'number' && Number.isInteger(profile.userId)) return profile;
+    const withUserId = { ...profile, userId: createUserId() };
+    await saveProfile(withUserId);
+    return withUserId;
   } catch {
     return defaultProfile;
   }

@@ -99,7 +99,7 @@ export function AppShell({ profile, onReset, onEditOnboarding }: Props) {
           <CalendarTab profile={profile} actualPeriods={actualPeriods} onLogPeriod={() => setTrackOpen(true)} />
         )}
         {tab === 'insights' && <InsightsTab profile={profile} onLogged={refreshLogs} />}
-        {tab === 'chat' && <ChatTab />}
+        {tab === 'chat' && <ChatTab profile={profile} onClose={() => setTab('cycle')} />}
       </View>
 
       <TabBar active={tab} onChange={setTab} onTrackPress={() => setTrackOpen(true)} />

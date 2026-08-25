@@ -25,7 +25,7 @@ async function request<T>(path: string, options: RequestInit = {}, allowRetryOn4
 
   if (res.status === 429 && allowRetryOn429) {
     const retryAfter = Number(res.headers.get('Retry-After') ?? '1');
-    await new Promise((r) => setTimeout(r, Math.min(retryAfter, 5) * 1000));
+    await new Promise<void>((resolve) => setTimeout(resolve, Math.min(retryAfter, 5) * 1000));
     return request<T>(path, options, false);
   }
 

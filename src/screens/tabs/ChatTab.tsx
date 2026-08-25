@@ -11,6 +11,9 @@ import {
   View,
 } from 'react-native';
 import { Colors, radius, spacing, useTheme } from '../../theme';
+import { UserProfile } from '../../store';
+
+const CHAT_BASE_URL = 'https://sih-2026-agents-1.onrender.com';
 
 type Msg =
   | { id: string; kind: 'text'; from: 'user' | 'luna'; text: string }
@@ -45,38 +48,67 @@ const SEED: Msg[] = [
   },
 ];
 
-const CANNED = [
-  "That's a good pattern to watch — I'll flag it for your next visit.",
-  'Based on your logs this cycle looks within your typical range.',
-  'Try a small change first: extra water and sleep, then log again in 3 days.',
-  'Your last lab was normal for this. Would you like me to draft a note for your doctor?',
-];
+type Props = {
+  profile: UserProfile;
+  onClose?: () => void;
+};
 
-export function ChatTab() {
+export function ChatTab({ profile, onClose }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [messages, setMessages] = useState<Msg[]>(SEED);
   const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const listRef = useRef<FlatList<Msg>>(null);
 
-  const send = (override?: string) => {
+  const send = async (override?: string) => {
     const value = (override ?? text).trim();
-    if (!value) return;
+    if (!value || sending) return;
+    if (!profile?.userId) {
+      setError('No user ID is available for this account.');
+      return;
+    }
+
     const nextUser: Msg = {
       id: `u${messages.length + 1}`,
       kind: 'text',
       from: 'user',
       text: value,
     };
-    const reply: Msg = {
-      id: `l${messages.length + 2}`,
-      kind: 'text',
-      from: 'luna',
-      text: CANNED[messages.length % CANNED.length],
-    };
-    setMessages((m) => [...m, nextUser, reply]);
+    setMessages((m) => [...m, nextUser]);
     setText('');
-    setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 60);
+    setError(null);
+    setSending(true);
+
+    try {
+      const response = await fetch(
+        `${CHAT_BASE_URL}/agent/chat/${encodeURIComponent(profile.userId)}`,
+        {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ message: value }),
+        },
+      );
+      if (!response.ok) throw new Error(`Chat request failed (${response.status}).`);
+
+      const payload = (await response.json()) as { user_id: number; reply: string };
+      const reply: Msg = {
+        id: `l${messages.length + 2}`,
+        kind: 'text',
+        from: 'luna',
+        text: payload.reply,
+      };
+      setMessages((m) => [...m, reply]);
+      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 60);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to send message.');
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -86,6 +118,7 @@ export function ChatTab() {
       keyboardVerticalOffset={0}>
       <FlatList
         ref={listRef}
+        style={styles.messageList}
         data={messages}
         keyExtractor={(m) => m.id}
         contentContainerStyle={styles.list}
@@ -97,6 +130,8 @@ export function ChatTab() {
         }}
       />
 
+      {error && <Text style={styles.errorText}>{error}</Text>}
+      {sending && <Text style={styles.sendingText}>Luna is typing...</Text>}
       <View style={styles.inputRow}>
         <TextInput
           style={styles.input}
@@ -107,12 +142,13 @@ export function ChatTab() {
           onSubmitEditing={() => send()}
           returnKeyType="send"
           multiline
+          editable={!sending}
         />
         <View style={styles.micBtn}>
           <View style={styles.micIcon} />
         </View>
         <TouchableOpacity style={styles.sendBtn} onPress={() => send()} accessibilityLabel="Send">
-          <Image source={require('../../assets/mascot/mascot-wave.png')} style={styles.sendMascot} />
+          <Text style={styles.sendArrow}>↑</Text>
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>
@@ -179,7 +215,39 @@ function QuickReplies({
 function makeStyles(colors: Colors) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.bg },
-    list: { paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, paddingBottom: 100 },
+    messageList: { flex: 1 },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.md,
+      paddingBottom: spacing.md,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+    },
+    headerBtn: {
+      width: 40,
+      height: 40,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    backArrow: { fontSize: 28, color: colors.ink, marginTop: -3 },
+    headerCenter: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'flex-start',
+    },
+    headerAvatar: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      backgroundColor: colors.lilac,
+      marginRight: 10,
+    },
+    title: { fontSize: 15, fontWeight: '700', color: colors.ink },
+    subtitle: { fontSize: 11.5, color: colors.textFaint, marginTop: 2 },
+    list: { paddingHorizontal: spacing.lg, paddingVertical: spacing.lg },
     bubbleRow: { flexDirection: 'row', marginBottom: spacing.md },
     rowLeft: { justifyContent: 'flex-start' },
     rowRight: { justifyContent: 'flex-end' },
@@ -238,6 +306,23 @@ function makeStyles(colors: Colors) {
       padding: spacing.md,
       paddingBottom: spacing.lg,
       backgroundColor: colors.bg,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+      flexShrink: 0,
+    },
+    errorText: {
+      color: colors.blush,
+      fontSize: 12,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.sm,
+      textAlign: 'center',
+    },
+    sendingText: {
+      color: colors.textFaint,
+      fontSize: 12,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.sm,
+      textAlign: 'center',
     },
     input: {
       flex: 1,
@@ -276,6 +361,7 @@ function makeStyles(colors: Colors) {
       justifyContent: 'center',
       marginLeft: 6,
     },
+    sendBtnDisabled: { opacity: 0.45 },
     sendArrow: { color: colors.bg, fontSize: 18, fontWeight: '700' },
     sendMascot: { width: 28, height: 28, borderRadius: 14 },
     botAvatar: { width: 26, height: 26, borderRadius: 13, marginRight: 8, marginTop: 2 },
