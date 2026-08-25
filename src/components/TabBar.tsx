@@ -9,6 +9,9 @@ type Props = {
   onTrackPress: () => void;
 };
 
+// wrap.bottom (12) + bar vertical padding (10*2) + icon(22)+margin(4)+label(~13) + a little buffer
+export const TAB_BAR_HEIGHT = 90;
+
 export function TabBar({ active, onChange, onTrackPress }: Props) {
   const { colors } = useTheme();
   return (

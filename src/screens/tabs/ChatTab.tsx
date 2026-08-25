@@ -12,7 +12,8 @@ import {
 } from 'react-native';
 import { Colors, radius, spacing, useTheme } from '../../theme';
 import { UserProfile } from '../../store';
-
+import { TAB_BAR_HEIGHT } from '../../components/TabBar';
+ 
 const CHAT_BASE_URL = 'https://sih-2026-agents-1.onrender.com';
 
 type Msg =
@@ -112,46 +113,51 @@ export function ChatTab({ profile, onClose }: Props) {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.root}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={0}>
-      <FlatList
-        ref={listRef}
-        style={styles.messageList}
-        data={messages}
-        keyExtractor={(m) => m.id}
-        contentContainerStyle={styles.list}
-        renderItem={({ item }) => {
-          if (item.kind === 'text') return <Bubble msg={item} styles={styles} colors={colors} />;
-          if (item.kind === 'reason')
-            return <Reason label={item.label} body={item.body} styles={styles} />;
-          return <QuickReplies items={item.items} onTap={(t) => send(t)} styles={styles} />;
-        }}
-      />
-
-      {error && <Text style={styles.errorText}>{error}</Text>}
-      {sending && <Text style={styles.sendingText}>Luna is typing...</Text>}
-      <View style={styles.inputRow}>
-        <TextInput
-          style={styles.input}
-          placeholder="Ask or hold to speak"
-          placeholderTextColor={colors.textFaint}
-          value={text}
-          onChangeText={setText}
-          onSubmitEditing={() => send()}
-          returnKeyType="send"
-          multiline
-          editable={!sending}
+    <View style={styles.root}>
+      <KeyboardAvoidingView
+        style={{flex: 1}}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={0}>
+        <FlatList
+          ref={listRef}
+          style={styles.messageList}
+          data={messages}
+          keyExtractor={(m) => m.id}
+          contentContainerStyle={styles.list}
+          renderItem={({ item }) => {
+            if (item.kind === 'text') return <Bubble msg={item} styles={styles} colors={colors} />;
+            if (item.kind === 'reason')
+              return <Reason label={item.label} body={item.body} styles={styles} />;
+            return <QuickReplies items={item.items} onTap={(t) => send(t)} styles={styles} />;
+          }}
         />
-        <View style={styles.micBtn}>
-          <View style={styles.micIcon} />
+
+        {error && <Text style={styles.errorText}>{error}</Text>}
+        {sending && <Text style={styles.sendingText}>Swasthi is typing...</Text>}
+        <View style={styles.inputRow}>
+          <TextInput
+            style={styles.input}
+            placeholder="Ask or hold to speak"
+            placeholderTextColor={colors.textFaint}
+            value={text}
+            onChangeText={setText}
+            onSubmitEditing={() => send()}
+            returnKeyType="send"
+            multiline
+            editable={!sending}
+          />
+          <View style={styles.micBtn}>
+            <View style={styles.micIcon} />
+          </View>
+          <TouchableOpacity style={styles.sendBtn} onPress={() => send()} accessibilityLabel="Send">
+            <Text style={styles.sendArrow}>↑</Text>
+          </TouchableOpacity>
         </View>
-        <TouchableOpacity style={styles.sendBtn} onPress={() => send()} accessibilityLabel="Send">
-          <Text style={styles.sendArrow}>↑</Text>
-        </TouchableOpacity>
-      </View>
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+
+      {/* Fixed footer spacer — only for the tab bar, unaffected by keyboard */}
+      <View style={{ height: TAB_BAR_HEIGHT }} />
+    </View>
   );
 }
 
@@ -247,7 +253,7 @@ function makeStyles(colors: Colors) {
     },
     title: { fontSize: 15, fontWeight: '700', color: colors.ink },
     subtitle: { fontSize: 11.5, color: colors.textFaint, marginTop: 2 },
-    list: { paddingHorizontal: spacing.lg, paddingVertical: spacing.lg },
+    list: { paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, paddingBottom: spacing.lg, },
     bubbleRow: { flexDirection: 'row', marginBottom: spacing.md },
     rowLeft: { justifyContent: 'flex-start' },
     rowRight: { justifyContent: 'flex-end' },
