@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   FlatList,
+  Image,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
@@ -51,11 +52,7 @@ const CANNED = [
   'Your last lab was normal for this. Would you like me to draft a note for your doctor?',
 ];
 
-type Props = {
-  onClose?: () => void;
-};
-
-export function ChatTab({ onClose }: Props) {
+export function ChatTab() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const [messages, setMessages] = useState<Msg[]>(SEED);
@@ -87,20 +84,6 @@ export function ChatTab({ onClose }: Props) {
       style={styles.root}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={0}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={onClose} style={styles.headerBtn} accessibilityLabel="Back">
-          <Text style={styles.backArrow}>‹</Text>
-        </TouchableOpacity>
-        <View style={styles.headerCenter}>
-          <View style={styles.headerAvatar} />
-          <View>
-            <Text style={styles.title}>Luna</Text>
-            <Text style={styles.subtitle}>Knows your cycle, labs and sleep</Text>
-          </View>
-        </View>
-        <View style={styles.headerBtn} />
-      </View>
-
       <FlatList
         ref={listRef}
         data={messages}
@@ -129,7 +112,7 @@ export function ChatTab({ onClose }: Props) {
           <View style={styles.micIcon} />
         </View>
         <TouchableOpacity style={styles.sendBtn} onPress={() => send()} accessibilityLabel="Send">
-          <Text style={styles.sendArrow}>↑</Text>
+          <Image source={require('../../assets/mascot/mascot-wave.png')} style={styles.sendMascot} />
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>
@@ -148,6 +131,9 @@ function Bubble({
   const isUser = msg.from === 'user';
   return (
     <View style={[styles.bubbleRow, isUser ? styles.rowRight : styles.rowLeft]}>
+      {isUser ? null : (
+        <Image source={require('../../assets/mascot/mascot-thinking.png')} style={styles.botAvatar} />
+      )}
       <View style={[styles.bubble, isUser ? styles.bubbleUser : styles.bubbleLuna]}>
         <Text style={[styles.bubbleText, isUser && { color: colors.bg }]}>{msg.text}</Text>
       </View>
@@ -193,38 +179,7 @@ function QuickReplies({
 function makeStyles(colors: Colors) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.bg },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: spacing.md,
-      paddingTop: spacing.md,
-      paddingBottom: spacing.md,
-      borderBottomWidth: 1,
-      borderBottomColor: colors.border,
-    },
-    headerBtn: {
-      width: 40,
-      height: 40,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    backArrow: { fontSize: 28, color: colors.ink, marginTop: -3 },
-    headerCenter: {
-      flex: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'flex-start',
-    },
-    headerAvatar: {
-      width: 34,
-      height: 34,
-      borderRadius: 17,
-      backgroundColor: colors.lilac,
-      marginRight: 10,
-    },
-    title: { fontSize: 15, fontWeight: '700', color: colors.ink },
-    subtitle: { fontSize: 11.5, color: colors.textFaint, marginTop: 2 },
-    list: { paddingHorizontal: spacing.lg, paddingVertical: spacing.lg },
+    list: { paddingHorizontal: spacing.lg, paddingVertical: spacing.lg, paddingBottom: 100 },
     bubbleRow: { flexDirection: 'row', marginBottom: spacing.md },
     rowLeft: { justifyContent: 'flex-start' },
     rowRight: { justifyContent: 'flex-end' },
@@ -322,5 +277,7 @@ function makeStyles(colors: Colors) {
       marginLeft: 6,
     },
     sendArrow: { color: colors.bg, fontSize: 18, fontWeight: '700' },
+    sendMascot: { width: 28, height: 28, borderRadius: 14 },
+    botAvatar: { width: 26, height: 26, borderRadius: 13, marginRight: 8, marginTop: 2 },
   });
 }

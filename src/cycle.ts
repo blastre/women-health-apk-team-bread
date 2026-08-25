@@ -7,8 +7,11 @@ export type DayInfo = {
   isPredictedPeriod: boolean;
   isFertile: boolean;
   isOvulation: boolean;
+  isPMS: boolean;
   cycleDay: number;
 };
+
+export const PMS_DAYS = 5;
 
 export function ymd(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -45,9 +48,15 @@ export function daysUntilNextPeriod(profile: UserProfile, today: Date): number {
 
 export function currentPhase(profile: UserProfile, today: Date): { key: string; label: string; note: string } {
   const day = cycleDayFor(profile, today);
+  // Ovulation window boundaries must match fertileWindow()'s fixed-luteal-phase
+  // method (ovulation ≈ cycleLength - 14), not a naive cycleLength/2 midpoint —
+  // those two formulas only agree for ~28-day cycles and drift apart badly for
+  // longer or shorter ones, which would desync this label from the calendar's
+  // actual predicted fertile/ovulation days.
+  const { start: fertileStart, end: fertileEnd } = fertileWindow(profile);
   if (day <= profile.periodLength) return { key: 'menstrual', label: 'Menstrual phase', note: 'rest & restore' };
-  if (day <= profile.periodLength + 4) return { key: 'follicular', label: 'Follicular phase', note: 'energy rising' };
-  if (day <= profile.cycleLength / 2 + 2) return { key: 'ovulation', label: 'Ovulation window', note: 'peak energy' };
+  if (day < fertileStart) return { key: 'follicular', label: 'Follicular phase', note: 'energy rising' };
+  if (day <= fertileEnd) return { key: 'ovulation', label: 'Ovulation window', note: 'peak energy' };
   return { key: 'luteal', label: 'Mid-luteal phase', note: 'energy dips' };
 }
 
@@ -58,21 +67,31 @@ export function cycleDayFor(profile: UserProfile, today: Date): number {
   return day <= 0 ? day + profile.cycleLength : day;
 }
 
+export function fertileWindow(profile: UserProfile): { ovulationDay: number; start: number; end: number } {
+  const ovulationDay = profile.cycleLength - 14;
+  return { ovulationDay, start: ovulationDay - 4, end: ovulationDay + 1 };
+}
+
+/** The calendar date of day 1 of the cycle `date` currently falls in. */
+export function currentCycleStart(profile: UserProfile, date: Date): Date {
+  return addDays(date, -(cycleDayFor(profile, date) - 1));
+}
+
 export function dayInfo(profile: UserProfile, date: Date, actualPeriods: string[] = []): DayInfo {
   const day = cycleDayFor(profile, date);
   const key = ymd(date);
   const isActualPeriod = actualPeriods.includes(key);
   const isPeriodByCycle = day <= profile.periodLength;
-  const ovulationDay = profile.cycleLength - 14;
-  const fertileStart = ovulationDay - 4;
-  const fertileEnd = ovulationDay + 1;
+  const { start: fertileStart, end: fertileEnd, ovulationDay } = fertileWindow(profile);
+  const isFertile = day >= fertileStart && day <= fertileEnd;
   return {
     date,
     ymd: key,
     isPeriod: isActualPeriod,
     isPredictedPeriod: !isActualPeriod && isPeriodByCycle,
-    isFertile: day >= fertileStart && day <= fertileEnd,
+    isFertile,
     isOvulation: day === ovulationDay,
+    isPMS: !isPeriodByCycle && !isFertile && day > profile.cycleLength - PMS_DAYS,
     cycleDay: day,
   };
 }

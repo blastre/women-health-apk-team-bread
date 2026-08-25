@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Colors, radius, spacing, useTheme } from '../../theme';
+import Feather from 'react-native-vector-icons/Feather';
+import { Colors, spacing, useTheme } from '../../theme';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
-import { dayInfo, monthGrid, monthLabel, ymd } from '../../cycle';
+import { dayInfo, DayInfo, monthGrid, monthLabel, ymd } from '../../cycle';
 import { UserProfile } from '../../store';
 
 type Props = {
@@ -22,6 +23,11 @@ export function CalendarTab({ profile, actualPeriods = [], onLogPeriod }: Props)
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth());
   const cells = monthGrid(year, month);
+  const weeks = useMemo(() => {
+    const out: Date[][] = [];
+    for (let i = 0; i < cells.length; i += 7) out.push(cells.slice(i, i + 7));
+    return out;
+  }, [cells]);
   const todayKey = ymd(today);
 
   const prev = () => {
@@ -58,24 +64,34 @@ export function CalendarTab({ profile, actualPeriods = [], onLogPeriod }: Props)
       </View>
 
       <View style={styles.grid}>
-        {cells.map((d, i) => {
-          const info = dayInfo(profile, d, actualPeriods);
-          const inMonth = d.getMonth() === month;
-          const isToday = ymd(d) === todayKey;
-          const style = cellStyle(info, inMonth, colors);
+        {weeks.map((week, wi) => {
+          const cats = week.map(d => categoryOf(dayInfo(profile, d, actualPeriods)));
+          const segs = rowSegments(cats);
           return (
-            <View key={i} style={styles.cellWrap}>
-              <View style={[styles.cell, style.bg]}>
-                <Text
-                  style={[
-                    styles.cellText,
-                    style.text,
-                    !inMonth && styles.cellTextFaded,
-                    isToday && styles.cellToday,
-                  ]}>
-                  {d.getDate()}
-                </Text>
-              </View>
+            <View key={wi} style={styles.weekRow}>
+              {week.map((d, i) => {
+                const cat = cats[i];
+                const inMonth = d.getMonth() === month;
+                const isToday = ymd(d) === todayKey;
+                const style = pillStyleFor(cat, segs[i], colors);
+                return (
+                  <View key={i} style={styles.cellWrap}>
+                    <View style={[styles.cell, style.bg]}>
+                      {cat === 'pms' && <Feather name="cloud" size={12} color={colors.textFaint} style={styles.cloudIcon} />}
+                      {cat === 'ovulation' && <View style={styles.ovulationDot} />}
+                      <Text
+                        style={[
+                          styles.cellText,
+                          style.text,
+                          !inMonth && styles.cellTextFaded,
+                          isToday && styles.cellToday,
+                        ]}>
+                        {d.getDate()}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })}
             </View>
           );
         })}
@@ -84,7 +100,7 @@ export function CalendarTab({ profile, actualPeriods = [], onLogPeriod }: Props)
       <View style={styles.legendRow}>
         <Legend color={colors.period} label="Period" styles={styles} />
         <Legend color={colors.fertile} label="Fertile · ovulation" styles={styles} />
-        <Legend color={colors.predicted} label="Predicted" bordered styles={styles} />
+        <Legend icon="cloud" label="PMS" styles={styles} colors={colors} />
       </View>
 
       <Card style={{ marginTop: spacing.lg }}>
@@ -113,41 +129,86 @@ function StatCell({ label, value, unit, styles }: any) {
   );
 }
 
-function Legend({ color, label, bordered, styles }: any) {
+function Legend({ color, icon, label, styles, colors }: any) {
   return (
     <View style={styles.legendItem}>
-      <View
-        style={[
-          styles.legendDot,
-          { backgroundColor: color },
-          bordered && { borderWidth: 1, borderColor: styles.legendBorderColor },
-        ]}
-      />
+      {icon ? (
+        <Feather name={icon} size={12} color={colors.textFaint} style={{ marginRight: 6 }} />
+      ) : (
+        <View style={[styles.legendDot, { backgroundColor: color }]} />
+      )}
       <Text style={styles.legendText}>{label}</Text>
     </View>
   );
 }
 
-function cellStyle(info: ReturnType<typeof dayInfo>, inMonth: boolean, colors: Colors) {
-  if (info.isPeriod)
+type DayCategory = 'period' | 'predicted' | 'fertile' | 'ovulation' | 'pms' | 'none';
+
+/** Ovulation and PMS always render as isolated single cells so their icon reads clearly. */
+const PILL_CATEGORIES: DayCategory[] = ['period', 'predicted', 'fertile'];
+
+function categoryOf(info: DayInfo): DayCategory {
+  if (info.isOvulation) return 'ovulation';
+  if (info.isPeriod) return 'period';
+  if (info.isPredictedPeriod) return 'predicted';
+  if (info.isFertile) return 'fertile';
+  if (info.isPMS) return 'pms';
+  return 'none';
+}
+
+type Segment = { isStart: boolean; isEnd: boolean };
+
+/** Joins consecutive same-category days within a week into one rounded pill. */
+function rowSegments(cats: DayCategory[]): Segment[] {
+  return cats.map((cat, i) => {
+    if (!PILL_CATEGORIES.includes(cat)) return { isStart: true, isEnd: true };
+    const prevSame = i > 0 && cats[i - 1] === cat;
+    const nextSame = i < cats.length - 1 && cats[i + 1] === cat;
+    return { isStart: !prevSame, isEnd: !nextSame };
+  });
+}
+
+const PILL_CAP = 18;
+
+/**
+ * Outline-style pill: a colored border traces the whole joined run (only the
+ * outer edges get left/right border so interior cells don't show seams), with
+ * a soft tint fill. Reads as a vibrant boundary rather than a flat color
+ * block, and holds up in both light and dark themes since the border uses
+ * the vivid theme color while the fill stays a pale/translucent tint.
+ */
+function pillStyleFor(cat: DayCategory, seg: Segment, colors: Colors) {
+  const cap = {
+    borderTopLeftRadius: seg.isStart ? PILL_CAP : 0,
+    borderBottomLeftRadius: seg.isStart ? PILL_CAP : 0,
+    borderTopRightRadius: seg.isEnd ? PILL_CAP : 0,
+    borderBottomRightRadius: seg.isEnd ? PILL_CAP : 0,
+  };
+  const outline = (borderColor: string, width: number) => ({
+    borderColor,
+    borderTopWidth: width,
+    borderBottomWidth: width,
+    borderLeftWidth: seg.isStart ? width : 0,
+    borderRightWidth: seg.isEnd ? width : 0,
+  });
+  if (cat === 'period')
     return {
-      bg: { backgroundColor: colors.period },
-      text: { color: '#FFFFFF', fontWeight: '700' as const },
+      bg: [{ backgroundColor: colors.periodSoft }, outline(colors.period, 2), cap],
+      text: { color: colors.period, fontWeight: '700' as const },
     };
-  if (info.isPredictedPeriod)
+  if (cat === 'predicted')
     return {
-      bg: { backgroundColor: colors.periodSoft },
+      bg: [{ backgroundColor: 'transparent' }, outline(colors.period, 1.5), cap],
       text: { color: colors.period, fontWeight: '600' as const },
     };
-  if (info.isFertile)
+  if (cat === 'fertile')
     return {
-      bg: { backgroundColor: info.isOvulation ? colors.fertile : colors.fertileSoft },
-      text: { color: info.isOvulation ? '#FFFFFF' : colors.fertile, fontWeight: '600' as const },
+      bg: [{ backgroundColor: colors.fertileSoft }, outline(colors.fertile, 2), cap],
+      text: { color: colors.fertile, fontWeight: '700' as const },
     };
-  return {
-    bg: { backgroundColor: 'transparent' },
-    text: { color: inMonth ? colors.ink : colors.textFaint },
-  };
+  if (cat === 'ovulation')
+    return { bg: { backgroundColor: colors.fertile }, text: { color: '#FFFFFF', fontWeight: '700' as const } };
+  return { bg: { backgroundColor: 'transparent' }, text: { color: colors.ink } };
 }
 
 function makeStyles(colors: Colors) {
@@ -176,17 +237,25 @@ function makeStyles(colors: Colors) {
       fontSize: 11,
       letterSpacing: 1,
     },
-    grid: { flexDirection: 'row', flexWrap: 'wrap' },
-    cellWrap: { width: '14.285%', aspectRatio: 1, padding: 3 },
+    grid: {},
+    weekRow: { flexDirection: 'row' },
+    cellWrap: { width: '14.285%', aspectRatio: 1, paddingVertical: 3 },
     cell: {
       flex: 1,
-      borderRadius: radius.md,
       alignItems: 'center',
       justifyContent: 'center',
     },
     cellText: { fontSize: 13 },
     cellTextFaded: { opacity: 0.4 },
     cellToday: { textDecorationLine: 'underline' },
+    cloudIcon: { marginBottom: 1 },
+    ovulationDot: {
+      width: 5,
+      height: 5,
+      borderRadius: 2.5,
+      backgroundColor: '#FFFFFF',
+      marginBottom: 2,
+    },
     legendRow: {
       flexDirection: 'row',
       justifyContent: 'flex-start',
@@ -200,7 +269,6 @@ function makeStyles(colors: Colors) {
       marginBottom: 4,
     },
     legendDot: { width: 8, height: 8, borderRadius: 4, marginRight: 6 },
-    legendBorderColor: colors.border,
     legendText: { fontSize: 11, color: colors.textMuted },
     statsGrid: { flexDirection: 'row', flexWrap: 'wrap' },
     statCell: { width: '50%', paddingVertical: spacing.sm },

@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -10,15 +11,21 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import Slider from '@react-native-community/slider';
 import { Colors, radius, spacing, useTheme } from '../theme';
 import { Button } from '../components/Button';
-import { Chip } from '../components/Chip';
-import { LogEntry, saveLog } from '../store';
-import { addDays, ymd } from '../cycle';
+import { IconOption, IconOptionRow } from '../components/IconOption';
+import { LogEntry, saveLog, UserProfile } from '../store';
+import { addDays, dayInfo, ymd } from '../cycle';
+import { putLog } from '../api';
 
 type Props = {
   visible: boolean;
   onClose: () => void;
+  userId?: number;
+  profile: UserProfile;
+  logs?: Record<string, LogEntry>;
+  onSaved?: () => void;
 };
 
 const FLOWS: Array<{ key: NonNullable<LogEntry['flow']>; label: string }> = [
@@ -28,10 +35,71 @@ const FLOWS: Array<{ key: NonNullable<LogEntry['flow']>; label: string }> = [
   { key: 'heavy', label: 'Heavy' },
 ];
 
-const MOODS = ['Calm', 'Low energy', 'Anxious', 'Irritable', 'Happy', 'Focused'];
-const SYMPTOMS = ['Cramps', 'Bloating', 'Headache', 'Acne', 'Back pain', 'Tender breasts', 'Nausea', 'Insomnia'];
+// The API only persists the `symptoms` string array (no dedicated spotting field),
+// so spotting is stored as a tagged symptom entry rather than its own LogEntry field.
+const SPOTTING: Array<{ value: string; label: string; color?: string }> = [
+  { value: 'Spotting: Red', label: 'Red' },
+  { value: 'Spotting: Brown', label: 'Brown', color: '#8B5E3C' },
+];
 
-export function TrackModal({ visible, onClose }: Props) {
+const MOODS = ['Calm', 'Low energy', 'Anxious', 'Irritable', 'Happy', 'Focused'];
+const SYMPTOMS: Array<{ value: string; label: string; emoji?: string; image?: ReturnType<typeof require> }> = [
+  { value: '😖 Cramps', label: 'Cramps', emoji: '😖' },
+  { value: '🎈 Bloating', label: 'Bloating', emoji: '🎈' },
+  { value: 'Headache', label: 'Headache', image: require('../assets/mascot/mascot-pain-severe.png') },
+  { value: '🔴 Acne', label: 'Acne', emoji: '🔴' },
+  { value: '🦴 Back pain', label: 'Back pain', emoji: '🦴' },
+  { value: '🎗️ Tender breasts', label: 'Tender breasts', emoji: '🎗️' },
+  { value: 'Nausea', label: 'Nausea', image: require('../assets/mascot/mascot-nausea.png') },
+  { value: 'Insomnia', label: 'Insomnia', image: require('../assets/mascot/mascot-sleepy-face.png') },
+];
+const EXERCISE_ICONS: Record<string, ReturnType<typeof require>> = {
+  Walk: require('../assets/mascot/mascot-exercise-walk.png'),
+  Run: require('../assets/mascot/mascot-exercise-run.png'),
+  Yoga: require('../assets/mascot/mascot-exercise-yoga.png'),
+  Gym: require('../assets/mascot/mascot-exercise-gym.png'),
+  Cycling: require('../assets/mascot/mascot-exercise-cycling.png'),
+  Swim: require('../assets/mascot/mascot-exercise-swim.png'),
+};
+const EXERCISE_TYPES = Object.keys(EXERCISE_ICONS);
+
+const MOOD_ICONS: Record<string, ReturnType<typeof require>> = {
+  Calm: require('../assets/mascot/mascot-calm.png'),
+  'Low energy': require('../assets/mascot/mascot-low-energy.png'),
+  Anxious: require('../assets/mascot/mascot-anxious.png'),
+  Irritable: require('../assets/mascot/mascot-irritable.png'),
+  Happy: require('../assets/mascot/mascot-happy.png'),
+  Focused: require('../assets/mascot/mascot-focused.png'),
+};
+
+const PAIN_LABELS = ['Mild', 'Low', 'Medium', 'High', 'Severe', 'Unbearable'];
+const PAIN_ICONS = [
+  require('../assets/mascot/mascot-pain-mild.png'),
+  require('../assets/mascot/mascot-pain-mild.png'),
+  require('../assets/mascot/mascot-pain-severe.png'),
+  require('../assets/mascot/mascot-pain-severe.png'),
+  require('../assets/mascot/mascot-pain-severe.png'),
+  require('../assets/mascot/mascot-pain-unbearable.png'),
+];
+const WATER_BUCKETS = [
+  { label: '< 1.5 L', ml: 1250 },
+  { label: '1.5 – 2.5 L', ml: 2000 },
+  { label: '2.5 – 3.5 L', ml: 3000 },
+  { label: '3.5+ L', ml: 4000 },
+];
+
+// Mood tags already capture how someone's feeling, so stress is derived from
+// them rather than asked as a separate question; higher wins when several are picked.
+const MOOD_STRESS: Record<string, number> = {
+  Calm: 1,
+  Happy: 1,
+  Focused: 2,
+  'Low energy': 3,
+  Irritable: 4,
+  Anxious: 5,
+};
+
+export function TrackModal({ visible, onClose, userId, profile, logs = {}, onSaved }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
@@ -41,21 +109,71 @@ export function TrackModal({ visible, onClose }: Props) {
   const [moods, setMoods] = useState<string[]>([]);
   const [symptoms, setSymptoms] = useState<string[]>([]);
   const [note, setNote] = useState('');
+  const [sleepHours, setSleepHours] = useState('');
+  const [waterIdx, setWaterIdx] = useState(1);
+  const [exerciseMinutes, setExerciseMinutes] = useState('');
+  const [exerciseType, setExerciseType] = useState<string>();
+  const [inPain, setInPain] = useState(false);
+  const [painIdx, setPainIdx] = useState(0);
+
+  // Hydrate the form from any already-logged entry (local or server) whenever
+  // the selected day or the loaded logs change, so re-opening a past day
+  // shows what was actually saved instead of resetting to blank defaults.
+  useEffect(() => {
+    const existing = logs[ymd(selectedDate)];
+    setFlow(existing?.flow);
+    setMoods(existing?.mood ?? []);
+    setSymptoms(existing?.symptoms ?? []);
+    setNote(existing?.note ?? '');
+    setSleepHours(existing?.sleepHours != null ? String(existing.sleepHours) : '');
+    const waterIdxFound = WATER_BUCKETS.findIndex((b) => b.ml === existing?.waterIntakeMl);
+    setWaterIdx(waterIdxFound >= 0 ? waterIdxFound : 1);
+    setExerciseMinutes(existing?.exerciseMinutes != null ? String(existing.exerciseMinutes) : '');
+    setExerciseType(existing?.exerciseType);
+    setInPain(existing?.painLevel != null);
+    setPainIdx(existing?.painLevel ? existing.painLevel - 1 : 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDate, logs]);
 
   const days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
+  const isPeriodDay = (d: Date) => {
+    const loggedFlow = logs[ymd(d)]?.flow;
+    if (loggedFlow) return loggedFlow !== 'none';
+    const info = dayInfo(profile, d);
+    return info.isPeriod || info.isPredictedPeriod;
+  };
+  const periodFlags = days.map(isPeriodDay);
 
   const toggle = (arr: string[], v: string, setter: (a: string[]) => void) => {
     setter(arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
   };
 
+  const spottingValues = SPOTTING.map((s) => s.value);
+  const selectSpotting = (value: string) => {
+    const withoutSpotting = symptoms.filter((s) => !spottingValues.includes(s));
+    setSymptoms(symptoms.includes(value) ? withoutSpotting : [...withoutSpotting, value]);
+  };
+
   const handleSave = async () => {
-    await saveLog({
-      date: ymd(selectedDate),
+    const date = ymd(selectedDate);
+    const stressLevel = moods.length ? Math.max(...moods.map((m) => MOOD_STRESS[m] ?? 3)) : undefined;
+    const entry = {
       flow,
       mood: moods,
       symptoms,
       note: note.trim() || undefined,
-    });
+      sleepHours: sleepHours.trim() ? Number(sleepHours) : undefined,
+      waterIntakeMl: WATER_BUCKETS[waterIdx].ml,
+      exerciseMinutes: exerciseMinutes.trim() ? Number(exerciseMinutes) : undefined,
+      exerciseType,
+      stressLevel,
+      painLevel: inPain ? painIdx + 1 : undefined,
+    };
+    await saveLog({ date, ...entry });
+    if (userId) {
+      putLog(userId, date, entry).catch(() => {}); // best-effort; local copy is already saved
+    }
+    onSaved?.();
     onClose();
   };
 
@@ -75,20 +193,42 @@ export function TrackModal({ visible, onClose }: Props) {
         </View>
 
         <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+          <View style={styles.dowRow}>
+            {days.map((d, i) => (
+              <Text key={i} style={styles.dowText}>
+                {d.toLocaleDateString('en-US', { weekday: 'short' }).slice(0, 1)}
+              </Text>
+            ))}
+          </View>
           <View style={styles.dayStrip}>
             {days.map((d, i) => {
-              const active = ymd(d) === ymd(selectedDate);
-              const dayName = d.toLocaleDateString('en-US', { weekday: 'short' });
+              const selected = ymd(d) === ymd(selectedDate);
+              const isPeriod = periodFlags[i];
+              const prevSame = i > 0 && periodFlags[i - 1] && !selected;
+              const nextSame = i < periodFlags.length - 1 && periodFlags[i + 1] && !selected;
+              const cap = {
+                borderTopLeftRadius: !prevSame ? 16 : 0,
+                borderBottomLeftRadius: !prevSame ? 16 : 0,
+                borderTopRightRadius: !nextSame ? 16 : 0,
+                borderBottomRightRadius: !nextSame ? 16 : 0,
+              };
               return (
-                <TouchableOpacity
-                  key={i}
-                  onPress={() => setSelectedDate(d)}
-                  style={styles.dayCell}>
-                  <Text style={[styles.dayLabel, active && styles.dayLabelActive]}>
-                    {dayName.slice(0, 3)}
-                  </Text>
-                  <View style={[styles.dayNumCircle, active && styles.dayNumCircleActive]}>
-                    <Text style={[styles.dayNum, active && styles.dayNumActive]}>{d.getDate()}</Text>
+                <TouchableOpacity key={i} onPress={() => setSelectedDate(d)} style={styles.dayCell}>
+                  <View
+                    style={[
+                      styles.dayBox,
+                      isPeriod && !selected ? [{ backgroundColor: colors.period }, cap] : cap,
+                      selected && { borderWidth: 2, borderColor: colors.fertile },
+                    ]}>
+                    {isPeriod && selected && <View style={styles.periodDot} />}
+                    <Text
+                      style={[
+                        styles.dayNum,
+                        isPeriod && !selected && { color: '#FFFFFF', fontWeight: '700' },
+                        selected && { color: colors.ink, fontWeight: '700' },
+                      ]}>
+                      {d.getDate()}
+                    </Text>
                   </View>
                 </TouchableOpacity>
               );
@@ -97,47 +237,153 @@ export function TrackModal({ visible, onClose }: Props) {
 
           <View style={styles.sectionCard}>
             <Text style={styles.section}>Flow</Text>
-            <View style={styles.chipRow}>
+            <IconOptionRow>
               {FLOWS.map((f) => (
-                <Chip
+                <IconOption
                   key={f.key}
                   label={f.label}
-                  tone="blush"
+                  tone="period"
+                  iconName="droplet"
                   selected={flow === f.key}
                   onPress={() => setFlow(f.key)}
                 />
               ))}
-            </View>
+            </IconOptionRow>
           </View>
 
           <View style={styles.sectionCard}>
-            <Text style={styles.section}>Mood</Text>
-            <View style={styles.chipRow}>
+            <Text style={styles.section}>Spotting</Text>
+            <IconOptionRow>
+              {SPOTTING.map((s) => (
+                <IconOption
+                  key={s.value}
+                  label={s.label}
+                  tone="period"
+                  iconName="droplet"
+                  accentColor={s.color}
+                  selected={symptoms.includes(s.value)}
+                  onPress={() => selectSpotting(s.value)}
+                />
+              ))}
+            </IconOptionRow>
+          </View>
+
+          <View style={styles.sectionCard}>
+            <Text style={styles.section}>Feelings</Text>
+            <IconOptionRow>
               {MOODS.map((m) => (
-                <Chip
+                <IconOption
                   key={m}
                   label={m}
-                  tone="lilac"
+                  tone="mood"
+                  icon={MOOD_ICONS[m]}
                   selected={moods.includes(m)}
                   onPress={() => toggle(moods, m, setMoods)}
                 />
               ))}
-            </View>
+            </IconOptionRow>
           </View>
 
           <View style={styles.sectionCard}>
             <Text style={styles.section}>Symptoms</Text>
-            <View style={styles.chipRow}>
+            <IconOptionRow>
               {SYMPTOMS.map((s) => (
-                <Chip
-                  key={s}
-                  label={s}
-                  tone="lilac"
-                  selected={symptoms.includes(s)}
-                  onPress={() => toggle(symptoms, s, setSymptoms)}
+                <IconOption
+                  key={s.value}
+                  label={s.label}
+                  tone="neutral"
+                  icon={s.image}
+                  emoji={s.emoji}
+                  selected={symptoms.includes(s.value)}
+                  onPress={() => toggle(symptoms, s.value, setSymptoms)}
                 />
               ))}
+            </IconOptionRow>
+          </View>
+
+          <View style={styles.sectionCard}>
+            <Text style={styles.section}>Exercise</Text>
+            <IconOptionRow>
+              {EXERCISE_TYPES.map((t) => (
+                <IconOption
+                  key={t}
+                  label={t}
+                  tone="neutral"
+                  icon={EXERCISE_ICONS[t]}
+                  selected={exerciseType === t}
+                  onPress={() => setExerciseType(exerciseType === t ? undefined : t)}
+                />
+              ))}
+            </IconOptionRow>
+            <TextInput
+              style={styles.numInput}
+              placeholder="Minutes"
+              placeholderTextColor={colors.textFaint}
+              value={exerciseMinutes}
+              onChangeText={setExerciseMinutes}
+              keyboardType="numeric"
+            />
+          </View>
+
+          <View style={styles.sectionCard}>
+            <Text style={styles.section}>Pain</Text>
+            <IconOptionRow>
+              <IconOption label="Pain free" tone="pain" iconName="smile" selected={!inPain} onPress={() => setInPain(false)} />
+              <IconOption label="In pain" tone="pain" iconName="alert-triangle" selected={inPain} onPress={() => setInPain(true)} />
+            </IconOptionRow>
+            {inPain ? (
+              <View style={{ marginTop: spacing.sm }}>
+                <View style={styles.sliderLabelRow}>
+                  <Image source={PAIN_ICONS[painIdx]} style={styles.sliderFaceIcon} />
+                  <Text style={styles.sliderValue}>{PAIN_LABELS[painIdx]}</Text>
+                </View>
+                {/* @ts-expect-error react-native-community/slider's types don't yet support React 19's JSX element typing */}
+                <Slider
+                  minimumValue={0}
+                  maximumValue={PAIN_LABELS.length - 1}
+                  step={1}
+                  value={painIdx}
+                  onValueChange={setPainIdx}
+                  minimumTrackTintColor={colors.blush}
+                  maximumTrackTintColor={colors.track}
+                  thumbTintColor={colors.blush}
+                />
+              </View>
+            ) : null}
+          </View>
+
+          <View style={styles.sectionCard}>
+            <Text style={styles.section}>Water intake</Text>
+            <View style={styles.sliderLabelRow}>
+              <Image source={require('../assets/mascot/mascot-water.png')} style={styles.sliderFaceIcon} />
+              <Text style={styles.sliderValue}>{WATER_BUCKETS[waterIdx].label}</Text>
             </View>
+            {/* @ts-expect-error react-native-community/slider's types don't yet support React 19's JSX element typing */}
+            <Slider
+              minimumValue={0}
+              maximumValue={WATER_BUCKETS.length - 1}
+              step={1}
+              value={waterIdx}
+              onValueChange={setWaterIdx}
+              minimumTrackTintColor={colors.lilac}
+              maximumTrackTintColor={colors.track}
+              thumbTintColor={colors.lilac}
+            />
+          </View>
+
+          <View style={styles.sectionCard}>
+            <View style={styles.sliderLabelRow}>
+              <Image source={require('../assets/mascot/mascot-sleep.png')} style={styles.sliderFaceIcon} />
+              <Text style={styles.section}>Sleep</Text>
+            </View>
+            <TextInput
+              style={styles.numInput}
+              placeholder="Sleep hours"
+              placeholderTextColor={colors.textFaint}
+              value={sleepHours}
+              onChangeText={setSleepHours}
+              keyboardType="numeric"
+            />
           </View>
 
           <View style={styles.sectionCard}>
@@ -176,26 +422,32 @@ function makeStyles(colors: Colors) {
     title: { fontSize: 17, fontWeight: '700', color: colors.ink },
     saveTop: { fontSize: 14, color: colors.lilac, fontWeight: '600', width: 40, textAlign: 'right' },
     body: { padding: spacing.lg, paddingBottom: 40 },
-    dayStrip: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: spacing.lg },
-    dayCell: { alignItems: 'center' },
-    dayLabel: { fontSize: 10.5, color: colors.textFaint, marginBottom: 6 },
-    dayLabelActive: { color: colors.ink, fontWeight: '600' },
-    dayNumCircle: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
-      backgroundColor: colors.card,
-      borderWidth: 1,
-      borderColor: colors.border,
+    dowRow: { flexDirection: 'row', marginBottom: 6 },
+    dowText: {
+      flex: 1,
+      textAlign: 'center',
+      color: colors.textFaint,
+      fontSize: 11,
+      letterSpacing: 1,
+    },
+    dayStrip: { flexDirection: 'row', marginBottom: spacing.lg },
+    dayCell: { flex: 1, aspectRatio: 1, padding: 2 },
+    dayBox: {
+      flex: 1,
       alignItems: 'center',
       justifyContent: 'center',
+      backgroundColor: 'transparent',
     },
-    dayNumCircleActive: {
-      backgroundColor: colors.ink,
-      borderColor: colors.ink,
+    periodDot: {
+      position: 'absolute',
+      top: 4,
+      left: 4,
+      width: 5,
+      height: 5,
+      borderRadius: 2.5,
+      backgroundColor: colors.period,
     },
-    dayNum: { fontSize: 12.5, color: colors.ink },
-    dayNumActive: { color: colors.bg, fontWeight: '600' },
+    dayNum: { fontSize: 13, color: colors.ink },
     sectionCard: {
       padding: spacing.lg,
       borderRadius: radius.lg,
@@ -205,13 +457,26 @@ function makeStyles(colors: Colors) {
       marginBottom: spacing.md,
     },
     section: { fontSize: 14, fontWeight: '600', color: colors.ink, marginBottom: spacing.md },
-    chipRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: -8 },
+    sliderValue: { fontSize: 13, fontWeight: '600', color: colors.textMuted, marginBottom: 2 },
+    sliderLabelRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
+    sliderFaceIcon: { width: 28, height: 28, borderRadius: 14, marginRight: 8 },
     notesInput: {
       minHeight: 68,
       fontSize: 13.5,
       color: colors.ink,
       textAlignVertical: 'top',
       marginTop: 4,
+    },
+    numInput: {
+      height: 40,
+      fontSize: 13.5,
+      color: colors.ink,
+      marginTop: 8,
+      paddingHorizontal: spacing.md,
+      borderRadius: radius.md,
+      backgroundColor: colors.bg,
+      borderWidth: 1,
+      borderColor: colors.border,
     },
   });
 }

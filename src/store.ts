@@ -12,6 +12,7 @@ export type Goal =
   | 'none';
 
 export type UserProfile = {
+  userId?: number;
   name: string;
   email?: string;
   age: number;
@@ -24,6 +25,7 @@ export type UserProfile = {
   periodFrequency?: 'regular' | 'irregular' | 'none' | 'unknown';
   healthConditions?: string[];
   birthControl?: string;
+  medications?: string[];
   reminderEnabled?: boolean;
   reminderDaysBefore?: number;
   reminderTime?: string;
@@ -31,6 +33,17 @@ export type UserProfile = {
   reminderSound?: boolean;
   onboarded: boolean;
   theme?: 'light' | 'dark';
+  timezone?: string;
+  weightKg?: number;
+  heightCm?: number;
+  activityLevel?: 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active';
+  dietaryPreference?: 'veg' | 'non_veg' | 'vegan' | 'other';
+  dietaryRestrictions?: string[];
+  sleepGoalHours?: number;
+  typicalSleepHours?: number;
+  waterIntakeGoalMl?: number;
+  stressLevelBaseline?: number;
+  pregnancyStatus?: 'not_pregnant' | 'pregnant' | 'trying_to_conceive' | 'postpartum' | 'unknown';
 };
 
 export type LogEntry = {
@@ -39,6 +52,14 @@ export type LogEntry = {
   mood?: string[];
   symptoms?: string[];
   note?: string;
+  sleepHours?: number;
+  waterIntakeMl?: number;
+  exerciseMinutes?: number;
+  exerciseType?: string;
+  weightKg?: number;
+  stressLevel?: number;
+  basalBodyTemp?: number;
+  painLevel?: number;
 };
 
 const KEY_PROFILE = 'luna:profile';
@@ -52,7 +73,7 @@ export const defaultProfile: UserProfile = {
   lastPeriodStart: '2026-08-01',
   goals: [],
   onboarded: false,
-  theme: 'light',
+  theme: 'dark',
 };
 
 export async function loadProfile(): Promise<UserProfile> {

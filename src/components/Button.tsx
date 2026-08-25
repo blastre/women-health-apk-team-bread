@@ -21,7 +21,7 @@ export function Button({ label, onPress, variant = 'primary', disabled, style }:
       activeOpacity={0.85}
       style={[
         styles.btn,
-        isPrimary && { backgroundColor: colors.ink },
+        isPrimary && { backgroundColor: colors.lilac },
         isSoft && { backgroundColor: colors.cardAlt },
         isGhost && { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.border },
         disabled && { opacity: 0.5 },

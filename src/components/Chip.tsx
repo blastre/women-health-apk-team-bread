@@ -1,4 +1,4 @@
-import { StyleSheet, Text, TouchableOpacity, ViewStyle } from 'react-native';
+import { Image, ImageSourcePropType, StyleSheet, Text, TouchableOpacity, ViewStyle } from 'react-native';
 import { Colors, radius, useTheme } from '../theme';
 
 type Tone = 'lilac' | 'blush' | 'ink' | 'period' | 'fertile' | 'default';
@@ -9,9 +9,10 @@ type Props = {
   onPress?: () => void;
   tone?: Tone;
   style?: ViewStyle;
+  icon?: ImageSourcePropType;
 };
 
-export function Chip({ label, selected, onPress, tone = 'lilac', style }: Props) {
+export function Chip({ label, selected, onPress, tone = 'lilac', style, icon }: Props) {
   const { colors } = useTheme();
   const { bg, textColor, borderColor } = resolveTone(tone, !!selected, colors);
   return (
@@ -23,6 +24,7 @@ export function Chip({ label, selected, onPress, tone = 'lilac', style }: Props)
         { backgroundColor: bg, borderColor },
         style,
       ]}>
+      {icon ? <Image source={icon} style={styles.icon} /> : null}
       <Text style={[styles.text, { color: textColor }]}>{label}</Text>
     </TouchableOpacity>
   );
@@ -52,6 +54,8 @@ function resolveTone(tone: Tone, selected: boolean, colors: Colors) {
 
 const styles = StyleSheet.create({
   chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 15,
     paddingVertical: 10,
     borderRadius: radius.pill,
@@ -59,5 +63,6 @@ const styles = StyleSheet.create({
     marginRight: 8,
     marginBottom: 8,
   },
+  icon: { width: 18, height: 18, borderRadius: 9, marginRight: 6 },
   text: { fontSize: 13, fontWeight: '500' },
 });

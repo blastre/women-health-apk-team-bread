@@ -7,10 +7,26 @@ type Props = {
   profile: UserProfile;
   onClose: () => void;
   onReset?: () => void;
-  embedded?: boolean;
+  onEditOnboarding?: () => void;
 };
 
-export function Profile({ profile, onClose, onReset, embedded }: Props) {
+function modeLabel(status: UserProfile['pregnancyStatus']): string {
+  switch (status) {
+    case 'pregnant': return 'Pregnancy';
+    case 'trying_to_conceive': return 'Trying to Conceive';
+    case 'postpartum': return 'Postpartum';
+    default: return 'Period Tracking';
+  }
+}
+
+function bmiValue(heightCm?: number, weightKg?: number): string {
+  if (!heightCm || !weightKg) return 'Add height & weight';
+  const m = heightCm / 100;
+  const bmi = weightKg / (m * m);
+  return `${bmi.toFixed(1)} BMI`;
+}
+
+export function Profile({ profile, onClose, onReset, onEditOnboarding }: Props) {
   const { colors, theme, toggle } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
 
@@ -24,15 +40,13 @@ export function Profile({ profile, onClose, onReset, embedded }: Props) {
 
   return (
     <View style={styles.root}>
-      {!embedded && (
-        <View style={styles.header}>
-          <TouchableOpacity onPress={onClose} style={styles.closeBtn} accessibilityLabel="Back">
-            <Text style={styles.closeArrow}>‹</Text>
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Profile</Text>
-          <View style={styles.closeBtn} />
-        </View>
-      )}
+      <View style={styles.header}>
+        <TouchableOpacity onPress={onClose} style={styles.closeBtn} accessibilityLabel="Back">
+          <Text style={styles.closeArrow}>‹</Text>
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>More Menu</Text>
+        <View style={styles.closeBtn} />
+      </View>
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         <View style={styles.identityRow}>
@@ -40,12 +54,18 @@ export function Profile({ profile, onClose, onReset, embedded }: Props) {
             <Text style={styles.avatarLgText}>{initial}</Text>
           </View>
           <View style={{ flex: 1, marginLeft: spacing.md }}>
-            <Text style={styles.name}>{profile.name} Mehra</Text>
-            <Text style={styles.meta}>
-              {profile.age} · {conditions} · tracking 14 months
-            </Text>
+            <Text style={styles.name}>{profile.name}</Text>
+            <Text style={styles.meta}>{profile.email ?? `${profile.age} · ${conditions}`}</Text>
           </View>
         </View>
+
+        <TouchableOpacity style={styles.modePill} onPress={onEditOnboarding} activeOpacity={0.8}>
+          <Text style={styles.modePillLabel}>Mode</Text>
+          <View style={styles.modePillValueWrap}>
+            <Text style={styles.modePillValue}>{modeLabel(profile.pregnancyStatus)}</Text>
+            <Text style={styles.modePillChevron}>›</Text>
+          </View>
+        </TouchableOpacity>
 
         <View style={styles.metricsGrid}>
           <MetricCard label="Water today" value="1.6" unit="/ 2.4 L" progress={0.66} tint={colors.mint} styles={styles} />
@@ -70,6 +90,22 @@ export function Profile({ profile, onClose, onReset, embedded }: Props) {
           </View>
         </View>
 
+        <Text style={styles.sectionTitle}>Health profile</Text>
+        <View style={styles.listCard}>
+          <ListRow label="Cycle & period" value={`${profile.cycleLength}d cycle · ${profile.periodLength}d period`} styles={styles} />
+          <Divider styles={styles} />
+          <ListRow label="Birth control" value={profile.birthControl || 'None'} styles={styles} />
+          <Divider styles={styles} />
+          <ListRow label="BMI calculator" value={bmiValue(profile.heightCm, profile.weightKg)} styles={styles} />
+          <Divider styles={styles} />
+          <ListRow
+            label="Health conditions"
+            value={profile.goals.length ? profile.goals.map(labelFor).join(', ') : 'None reported'}
+            styles={styles}
+          />
+        </View>
+
+        <Text style={styles.sectionTitle}>App preferences</Text>
         <View style={styles.listCard}>
           <View style={styles.listRow}>
             <View style={styles.listLabelWrap}>
@@ -86,37 +122,24 @@ export function Profile({ profile, onClose, onReset, embedded }: Props) {
               ios_backgroundColor={colors.track}
             />
           </View>
-        </View>
-
-        <View style={styles.listCard}>
+          <Divider styles={styles} />
+          <ListRow
+            label="Customize tracking"
+            value={profile.trackPriorities?.length ? `${profile.trackPriorities.length} selected` : ''}
+            styles={styles}
+          />
+          <Divider styles={styles} />
+          <ListRow
+            label="Reminders and notifications"
+            value={profile.reminderEnabled ? profile.reminderTime ?? 'On' : 'Off'}
+            styles={styles}
+          />
+          <Divider styles={styles} />
           <ListRow label="Records & lab reports" value="12" styles={styles} />
           <Divider styles={styles} />
           <ListRow label="Connected devices" value="Watch, scale" styles={styles} />
           <Divider styles={styles} />
           <ListRow label="Privacy & sharing" value="" styles={styles} />
-        </View>
-
-        <View style={styles.listCard}>
-          <ListRow label="Cycle length" value={`${profile.cycleLength} days`} styles={styles} />
-          <Divider styles={styles} />
-          <ListRow label="Period length" value={`${profile.periodLength} days`} styles={styles} />
-          <Divider styles={styles} />
-          <ListRow label="Last period start" value={profile.lastPeriodStart} styles={styles} />
-        </View>
-
-        <View style={styles.listCard}>
-          <Text style={styles.sectionHead}>Health goals</Text>
-          {profile.goals.length === 0 ? (
-            <Text style={styles.emptyText}>No goals set yet.</Text>
-          ) : (
-            <View style={styles.tagRow}>
-              {profile.goals.map((g) => (
-                <View key={g} style={styles.tag}>
-                  <Text style={styles.tagText}>{labelFor(g)}</Text>
-                </View>
-              ))}
-            </View>
-          )}
         </View>
 
         <TouchableOpacity
@@ -130,7 +153,7 @@ export function Profile({ profile, onClose, onReset, embedded }: Props) {
           <Text style={styles.resetText}>Reset onboarding</Text>
         </TouchableOpacity>
 
-        <Text style={styles.version}>Luna · v0.1</Text>
+        <Text style={styles.version}>Swasthi · v0.1</Text>
       </ScrollView>
     </View>
   );
@@ -253,6 +276,27 @@ function makeStyles(colors: Colors) {
     avatarLgText: { fontSize: 20, fontWeight: '700', color: colors.lilac },
     name: { fontSize: 20, fontWeight: '600', color: colors.ink, letterSpacing: -0.3 },
     meta: { fontSize: 12.5, color: colors.textFaint, marginTop: 4 },
+    modePill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: colors.lilacSoft,
+      borderRadius: radius.pill,
+      paddingVertical: 14,
+      paddingHorizontal: 18,
+      marginBottom: spacing.lg,
+    },
+    modePillLabel: { fontSize: 14, fontWeight: '600', color: colors.ink },
+    modePillValueWrap: { flexDirection: 'row', alignItems: 'center' },
+    modePillValue: { fontSize: 14, fontWeight: '700', color: colors.lilac, marginRight: 4 },
+    modePillChevron: { fontSize: 16, color: colors.lilac },
+    sectionTitle: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.ink,
+      marginBottom: spacing.sm,
+      marginTop: spacing.xs,
+    },
     metricsGrid: {
       flexDirection: 'row',
       flexWrap: 'wrap',
@@ -348,23 +392,6 @@ function makeStyles(colors: Colors) {
     listSublabel: { fontSize: 11.5, color: colors.textFaint, marginTop: 3 },
     listValue: { fontSize: 13, color: colors.textFaint },
     divider: { height: 1, backgroundColor: colors.border },
-    sectionHead: {
-      fontSize: 13.5,
-      fontWeight: '600',
-      color: colors.ink,
-      paddingTop: 15,
-    },
-    emptyText: { fontSize: 12.5, color: colors.textMuted, paddingBottom: 15, paddingTop: 8 },
-    tagRow: { flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 12 },
-    tag: {
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-      borderRadius: radius.pill,
-      backgroundColor: colors.lilacSoft,
-      marginRight: 6,
-      marginBottom: 6,
-    },
-    tagText: { fontSize: 12, color: colors.lilac, fontWeight: '600' },
     resetBtn: {
       height: 48,
       borderRadius: radius.pill,
